@@ -240,7 +240,7 @@ macro_rules! rsa_verifier {
                 signature: &[u8],
             ) -> Result<(), InvalidSignature> {
                 let key =
-                    rsa::RsaPublicKey::from_pkcs1_der(public_key).map_err(|_| InvalidSignature)?;
+                    rsa::PublicKey::from_pkcs1_der(public_key).map_err(|_| InvalidSignature)?;
                 let digest = $hash(message);
                 let sig =
                     rsa::$scheme::Signature::try_from(signature).map_err(|_| InvalidSignature)?;

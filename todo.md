@@ -4,19 +4,29 @@ Owner: TPT Solutions · License: `MIT OR Apache-2.0`
 Master plan: [tpt-kernel/todo.md](../tpt-kernel/todo.md)
 
 Scope: a rustls 0.23 `CryptoProvider` built on `tpt-crypto`. It serves the TLS client
-path used by `tpt-mcpbox`: TLS 1.3 and 1.2, webpki server verification, and no client
-authentication.
+path used by `tpt-mcpbox` (TLS 1.3 and 1.2, webpki server verification, no client
+authentication), and the TLS server path used by `pyxis-ingest`.
 
-Status: builds, and the handshake matrix passes (36 TLS 1.3 and 6 TLS 1.2 combinations).
-Not audited.
+Status: builds, clippy clean with `-D warnings`, and the handshake matrix passes on both
+sides: the client matrix (36 TLS 1.3 and 6 TLS 1.2 combinations), and the server matrix
+(TLS 1.3 all suites and groups; TLS 1.2 ECDHE-ECDSA suites and groups; P-256, P-384 and
+Ed25519 leaves). Not audited.
 
 ---
 
 ## Repo and publishing
 
 - [x] Create the GitHub remote and push (done: `origin` is `github.com/tpt-solutions/tpt-crypto-rustls`, `master` at `c9d3d62`)
-- [x] Switch the `tpt-crypto` path dependency to a git dependency (pinned to `tpt-crypto` `8b73d9b`, which is on its `origin/master`)
+- [x] Switch the `tpt-crypto` path dependency to a git dependency. Pin moved from `8b73d9b` to `73facaa` (tip of `tpt-crypto` `origin/master`, 2026-12-16): `8b73d9b` predates the PKCS#8 key encodings the server needs.
 - [x] Commit the initial tree (done: `c9d3d62 Initial rustls CryptoProvider on tpt-crypto`)
+
+## Server side (done 2026-12-16)
+
+- [x] Server signing keys: PKCS#8 Ed25519, P-256 and P-384, via `tpt-crypto-sig` (`src/sign.rs`). RSA and SEC1 keys are refused.
+- [x] Server handshake matrix with this provider as the server, checked by this provider as the client (`tests/handshake.rs`).
+- [x] Interop: this provider's signatures verified by `rustls-rustcrypto`.
+- [ ] RSA server keys: needs RSA signing in `tpt-crypto-sig` (it verifies only). Not needed if the server certificate is ECDSA or Ed25519.
+- [ ] Client certificates (`with_client_auth_cert`): not implemented; the key loader would serve it unchanged.
 
 ## Dependencies
 

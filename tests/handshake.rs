@@ -193,7 +193,7 @@ fn handshake(
             .map_err(|e| format!("server write: {e}"))?;
         tls.flush().map_err(|e| format!("server flush: {e}"))?;
         // Drain the close_notify so the client sees a clean end of stream.
-        let _ = tls.conn.send_close_notify();
+        tls.conn.send_close_notify();
         let _ = tls.conn.complete_io(&mut tls.sock);
         Ok(())
     });
@@ -412,4 +412,156 @@ fn untrusted_server_certificate_is_rejected() {
         err.contains("client") || err.contains("certificate") || err.contains("Certificate"),
         "unexpected error: {err}"
     );
+}
+
+// ── Server side: tpt-crypto-rustls signs ─────────────────────────────────────
+
+/// Server provider under test: this crate's own provider, restricted to one suite.
+fn tpt_server_config(
+    suite: SupportedCipherSuite,
+    versions: &[&'static SupportedProtocolVersion],
+    leaf: Leaf,
+) -> Arc<ServerConfig> {
+    let mut provider: CryptoProvider = tpt_crypto_rustls::provider();
+    provider.cipher_suites = vec![suite];
+    let (cert, key_file) = leaf.files();
+    let config = ServerConfig::builder_with_provider(Arc::new(provider))
+        .with_protocol_versions(versions)
+        .expect("server versions")
+        .with_no_client_auth()
+        .with_single_cert(certs(cert), key(key_file))
+        .expect("server certificate loads with tpt-crypto");
+    Arc::new(config)
+}
+
+/// The scheme the server must sign with for each leaf this provider supports.
+fn tpt_scheme(leaf: Leaf) -> SignatureScheme {
+    match leaf {
+        Leaf::EcdsaP256 => SignatureScheme::ECDSA_NISTP256_SHA256,
+        Leaf::EcdsaP384 => SignatureScheme::ECDSA_NISTP384_SHA384,
+        Leaf::Ed25519 => SignatureScheme::ED25519,
+        Leaf::Rsa => unreachable!("RSA leaves are refused by tpt-crypto-rustls"),
+    }
+}
+
+const TPT_LEAVES: [Leaf; 3] = [Leaf::EcdsaP256, Leaf::EcdsaP384, Leaf::Ed25519];
+
+#[test]
+fn server_tls13_all_suites_groups_and_key_types() {
+    let suites = [
+        (
+            tpt_crypto_rustls::TLS13_AES_128_GCM_SHA256,
+            CipherSuite::TLS13_AES_128_GCM_SHA256,
+        ),
+        (
+            tpt_crypto_rustls::TLS13_AES_256_GCM_SHA384,
+            CipherSuite::TLS13_AES_256_GCM_SHA384,
+        ),
+        (
+            tpt_crypto_rustls::TLS13_CHACHA20_POLY1305_SHA256,
+            CipherSuite::TLS13_CHACHA20_POLY1305_SHA256,
+        ),
+    ];
+    let groups: [(&'static dyn rustls::crypto::SupportedKxGroup, NamedGroup); 3] = [
+        (&tpt_crypto_rustls::X25519, NamedGroup::X25519),
+        (&tpt_crypto_rustls::SecP256R1, NamedGroup::secp256r1),
+        (&tpt_crypto_rustls::SecP384R1, NamedGroup::secp384r1),
+    ];
+
+    let mut failures = Vec::new();
+    for leaf in TPT_LEAVES {
+        for (suite, suite_name) in suites {
+            for (group, group_name) in groups {
+                let server = tpt_server_config(suite, TLS13, leaf);
+                let client = client_config(suite, group, TLS13);
+                let expect = Some(tpt_scheme(leaf));
+                if let Err(e) = handshake(server, client, suite_name, Some(group_name), expect) {
+                    failures.push(format!("{leaf:?} / {suite_name:?} / {group_name:?}: {e}"));
+                }
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "failed handshakes:\n{}",
+        failures.join("\n")
+    );
+}
+
+#[test]
+fn server_tls12_ecdhe_ecdsa_suites_groups_and_key_types() {
+    let suites = [
+        (
+            tpt_crypto_rustls::TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+            CipherSuite::TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+        ),
+        (
+            tpt_crypto_rustls::TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+            CipherSuite::TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+        ),
+        (
+            tpt_crypto_rustls::TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+            CipherSuite::TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+        ),
+    ];
+    let groups: [(&'static dyn rustls::crypto::SupportedKxGroup, NamedGroup); 3] = [
+        (&tpt_crypto_rustls::X25519, NamedGroup::X25519),
+        (&tpt_crypto_rustls::SecP256R1, NamedGroup::secp256r1),
+        (&tpt_crypto_rustls::SecP384R1, NamedGroup::secp384r1),
+    ];
+
+    let mut failures = Vec::new();
+    for leaf in TPT_LEAVES {
+        for (suite, suite_name) in suites {
+            for (group, group_name) in groups {
+                let server = tpt_server_config(suite, TLS12, leaf);
+                let client = client_config(suite, group, TLS12);
+                let expect = Some(tpt_scheme(leaf));
+                if let Err(e) = handshake(server, client, suite_name, Some(group_name), expect) {
+                    failures.push(format!("{leaf:?} / {suite_name:?} / {group_name:?}: {e}"));
+                }
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "failed handshakes:\n{}",
+        failures.join("\n")
+    );
+}
+
+/// Interop: our server signs, and an independent implementation (rustls-rustcrypto) verifies.
+#[test]
+fn server_signatures_verify_under_an_independent_client() {
+    for leaf in TPT_LEAVES {
+        let server = tpt_server_config(tpt_crypto_rustls::TLS13_AES_128_GCM_SHA256, TLS13, leaf);
+        let mut provider: CryptoProvider = rustls_rustcrypto::provider();
+        provider.cipher_suites = vec![rustls_rustcrypto::TLS13_AES_128_GCM_SHA256];
+        let config = ClientConfig::builder_with_provider(Arc::new(provider))
+            .with_protocol_versions(TLS13)
+            .expect("client versions")
+            .with_root_certificates(roots())
+            .with_no_client_auth();
+        let client = (Arc::new(config), Arc::default());
+        handshake(
+            server,
+            client,
+            CipherSuite::TLS13_AES_128_GCM_SHA256,
+            Some(NamedGroup::X25519),
+            None,
+        )
+        .unwrap_or_else(|e| panic!("{leaf:?}: {e}"));
+    }
+}
+
+#[test]
+fn server_refuses_an_rsa_certificate_key() {
+    let mut provider: CryptoProvider = tpt_crypto_rustls::provider();
+    provider.cipher_suites = vec![tpt_crypto_rustls::TLS13_AES_128_GCM_SHA256];
+    let result = ServerConfig::builder_with_provider(Arc::new(provider))
+        .with_protocol_versions(TLS13)
+        .expect("versions")
+        .with_no_client_auth()
+        .with_single_cert(certs("leaf_rsa.pem"), key("leaf_rsa.key"));
+    assert!(result.is_err(), "an RSA key must not load into the server");
 }

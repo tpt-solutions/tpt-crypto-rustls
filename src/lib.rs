@@ -3,7 +3,7 @@
 
 //! A rustls [`CryptoProvider`] built on [tpt-crypto].
 //!
-//! The provider covers the client side of TLS 1.3 and TLS 1.2:
+//! The provider covers TLS 1.3 and TLS 1.2, on the client and the server:
 //!
 //! - Cipher suites: `TLS13_AES_128_GCM_SHA256`, `TLS13_AES_256_GCM_SHA384`,
 //!   `TLS13_CHACHA20_POLY1305_SHA256`; TLS 1.2 `ECDHE_ECDSA` and `ECDHE_RSA`
@@ -12,9 +12,9 @@
 //! - Server signature verification: ECDSA P-256 / P-384, Ed25519, RSA
 //!   PKCS#1 v1.5 and RSA-PSS (SHA-256, SHA-384, SHA-512).
 //!
-//! It does not sign, so it cannot act as a TLS server or present client
-//! certificates. [`provider`] returns a provider whose `KeyProvider` rejects
-//! private keys.
+//! Server signing keys: PKCS#8 Ed25519, P-256 and P-384 (see [`sign`]). RSA keys are
+//! refused, because tpt-crypto verifies RSA signatures but cannot produce them. Client
+//! certificates are not supported.
 //!
 //! **Not audited.** tpt-crypto itself is not audited (see its README).
 //!
@@ -28,21 +28,16 @@ mod hash;
 mod hmac;
 mod kx;
 mod random;
+mod sign;
 mod verify;
-
-use std::sync::Arc;
 
 pub use kx::{SecP256R1, SecP384R1, X25519};
 
 use rustls::crypto::tls12::PrfUsingHmac;
 use rustls::crypto::tls13::HkdfUsingHmac;
-use rustls::crypto::{
-    CipherSuiteCommon, CryptoProvider, KeyExchangeAlgorithm, KeyProvider, SupportedKxGroup,
-};
-use rustls::pki_types::PrivateKeyDer;
-use rustls::sign::SigningKey;
+use rustls::crypto::{CipherSuiteCommon, CryptoProvider, KeyExchangeAlgorithm, SupportedKxGroup};
 use rustls::{
-    CipherSuite, Error, SignatureScheme, SupportedCipherSuite, Tls12CipherSuite, Tls13CipherSuite,
+    CipherSuite, SignatureScheme, SupportedCipherSuite, Tls12CipherSuite, Tls13CipherSuite,
 };
 
 /// Signature schemes accepted for ECDHE_ECDSA server certificates.
@@ -183,28 +178,13 @@ pub const ALL_CIPHER_SUITES: &[SupportedCipherSuite] = &[
 /// Every key-exchange group, in preference order.
 pub const ALL_KX_GROUPS: &[&dyn SupportedKxGroup] = &[&X25519, &SecP256R1, &SecP384R1];
 
-/// Key provider for a client-only build: it cannot load private keys.
-#[derive(Debug)]
-struct ClientOnlyKeys;
-
-impl KeyProvider for ClientOnlyKeys {
-    fn load_private_key(
-        &self,
-        _key_der: PrivateKeyDer<'static>,
-    ) -> Result<Arc<dyn SigningKey>, Error> {
-        Err(Error::General(
-            "tpt-crypto-rustls is client-only and cannot load private keys".into(),
-        ))
-    }
-}
-
-/// Returns the rustls crypto provider for TLS clients.
+/// Returns the rustls crypto provider, for clients and servers.
 pub fn provider() -> CryptoProvider {
     CryptoProvider {
         cipher_suites: ALL_CIPHER_SUITES.to_vec(),
         kx_groups: ALL_KX_GROUPS.to_vec(),
         signature_verification_algorithms: verify::ALGORITHMS,
         secure_random: &random::OsRandom,
-        key_provider: &ClientOnlyKeys,
+        key_provider: &sign::TptKeyProvider,
     }
 }
