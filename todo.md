@@ -26,28 +26,28 @@ Ed25519 leaves). Not audited.
 - [x] Server handshake matrix with this provider as the server, checked by this provider as the client (`tests/handshake.rs`).
 - [x] Interop: this provider's signatures verified by `rustls-rustcrypto`.
 - [ ] RSA server keys: needs RSA signing in `tpt-crypto-sig` (it verifies only). Not needed if the server certificate is ECDSA or Ed25519.
-- [ ] Client certificates (`with_client_auth_cert`): not implemented; the key loader would serve it unchanged.
+- [x] Client certificates (`with_client_auth_cert`): the same key loader serves them. A handshake test (`client_certificate_is_signed_by_tpt_and_verified`) checks a P-256 client cert, signed by this provider, is accepted in TLS 1.3 and 1.2, and an untrusted one is rejected. P-384 and Ed25519 client keys are not tested yet.
 
 ## Dependencies
 
 - [ ] Remove the `rsa` crate when `tpt-crypto` gains RSA verification (see `tpt-crypto/todo.md`)
-- [ ] Remove the dev-only `rustls-rustcrypto` server-side dependency in favour of a rustls test server, so the dev graph no longer carries its advisories
-- [ ] Revisit RUSTSEC-2023-0071 (`rsa`) before 2027-02-10, the review date recorded in `tpt-mcpbox/deny.toml`
+- [ ] Remove the dev-only `rustls-rustcrypto` server-side dependency in favour of a rustls test server. Tried rustls's `ring` provider as the peer: it passed every handshake test, but `ring` is `Apache-2.0 AND ISC`, and Apache-licensed dependencies are not allowed, even dev-only. Reverted. Still needs a peer with no Apache-licensed crates.
+- [ ] Revisit RUSTSEC-2023-0071 (`rsa`) before 2027-02-10, the review date recorded in `tpt-mcpbox/deny.toml`. This repo no longer carries rsa 0.9, so this item is about `tpt-mcpbox` only.
 
 ## Correctness
 
-- [ ] Raise upstream that `tpt-crypto`'s `verify_prehash` rejects high-S ECDSA signatures. The adapter currently normalises `s` to low-S; remove that workaround once upstream accepts them
+- [ ] Raise upstream that `tpt-crypto`'s `verify_prehash` rejects high-S ECDSA signatures (filed: tpt-solutions/tpt-crypto#25; verified 2026-12-20 with tpt-crypto-made signatures). The adapter currently normalises `s` to low-S; remove that workaround once upstream accepts them
 - [x] Assert the negotiated RSA signature scheme in the handshake tests (both TLS versions pin `RSA_PSS_SHA512` for RSA leaves, via a recording verifier wrapper)
 
 ## Assurance
 
 - [ ] External audit before the crate carries real traffic
-- [ ] Constant-time review of the adapter paths (the underlying primitives are `tpt-crypto`'s responsibility)
+- [ ] Constant-time review of the adapter paths (the underlying primitives are `tpt-crypto`'s responsibility). Reviewed: the adapter has no secret-dependent comparisons. The AEAD tag check is delegated to tpt-crypto, which compares with `Tag::ct_eq`. The all-zero shared-secret test in `src/kx.rs:59` rejects a low-order point and compares no secret. Key-exchange secrets (the X25519 scalar, the Weierstrass scalar and the shared-secret buffers) are now zeroized on drop, with the `zeroize` crate (`Apache-2.0 OR MIT`, used under MIT; already in the lock file through tpt-crypto). Still open: signing keys in `src/sign.rs` are held by `Arc<Key>` inside tpt-crypto types, which this adapter does not control. The scalar multiplication's constant-time behaviour is tpt-crypto's, and is not verified here.
 
 ## Documentation
 
-- [ ] Keep the test CA private keys out of the repo; the fixtures cannot be re-issued without them
+- [x] Keep the test CA private keys out of the repo; the fixtures cannot be re-issued without them. The tracked CA files hold certificates only (checked), the README says so, and `.gitignore` now blocks `*ca*.key` and similar names.
 
 ## Overlap with `tpt-crypto`
 
-- [ ] `tpt-crypto/examples/src/rustls_provider.rs` already implements a TLS 1.3 provider on the same primitives (X25519 and Ed25519 only, no RSA, no TLS 1.2). Decide whether to consolidate onto this crate, and retire the example, or keep both with clear scopes.
+- [ ] `tpt-crypto/examples/src/rustls_provider.rs` already implements a TLS 1.3 provider on the same primitives (X25519 and Ed25519 only, no RSA, no TLS 1.2). Decide whether to consolidate onto this crate, and retire the example, or keep both with clear scopes. Findings (2026-12-20): the example is demo-only. Its client accepts any server certificate (`AcceptAny`, no chain or name check), its key provider ignores the loaded key and signs with a fixed seed (`demo_seed`), and its certificate is hand-built. This crate verifies chains with webpki, loads the caller's PKCS#8 keys, and is tested against an independent peer. Recommendation: retire the example's provider and point it at this crate. Not done here, because the example lives in `tpt-crypto`.

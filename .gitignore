@@ -1,1 +1,5 @@
 /target
+# Test CA private keys must never be committed: the fixtures cannot be re-issued without them.
+*ca*.key
+*ca*_priv*.pem
+*_ca_key*
