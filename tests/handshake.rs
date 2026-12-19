@@ -16,6 +16,7 @@ use std::thread;
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::client::WebPkiServerVerifier;
+use rustls::server::WebPkiClientVerifier;
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
@@ -564,4 +565,91 @@ fn server_refuses_an_rsa_certificate_key() {
         .with_no_client_auth()
         .with_single_cert(certs("leaf_rsa.pem"), key("leaf_rsa.key"));
     assert!(result.is_err(), "an RSA key must not load into the server");
+}
+
+// ── Client certificates ──────────────────────────────────────────────────────
+
+/// Server (rustls-rustcrypto peer) that requires a client certificate
+/// chaining to the client CA, and presents the P-256 server leaf.
+fn client_auth_server(
+    suite: SupportedCipherSuite,
+    versions: &[&'static SupportedProtocolVersion],
+) -> Arc<ServerConfig> {
+    let mut provider: CryptoProvider = rustls_rustcrypto::provider();
+    provider.cipher_suites = vec![suite];
+    let mut store = RootCertStore::empty();
+    for ca in certs("ca_client.pem") {
+        store.add(ca).expect("client CA accepted");
+    }
+    let provider = Arc::new(provider);
+    let verifier = WebPkiClientVerifier::builder_with_provider(Arc::new(store), provider.clone())
+        .build()
+        .expect("client certificate verifier");
+    let (cert, key_file) = Leaf::EcdsaP256.files();
+    let config = ServerConfig::builder_with_provider(provider)
+        .with_protocol_versions(versions)
+        .expect("server versions")
+        .with_client_cert_verifier(verifier)
+        .with_single_cert(certs(cert), key(key_file))
+        .expect("server certificate");
+    Arc::new(config)
+}
+
+/// The client authenticates with a P-256 certificate and key. The CertificateVerify
+/// signature is made by this provider's signer. A certificate the server does not
+/// trust must fail the handshake.
+#[test]
+fn client_certificate_is_signed_by_tpt_and_verified() {
+    let cases = [
+        (
+            TLS13,
+            tpt_crypto_rustls::TLS13_AES_128_GCM_SHA256,
+            rustls_rustcrypto::TLS13_AES_128_GCM_SHA256,
+            CipherSuite::TLS13_AES_128_GCM_SHA256,
+        ),
+        (
+            TLS12,
+            tpt_crypto_rustls::TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+            rustls_rustcrypto::TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+            CipherSuite::TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+        ),
+    ];
+    for (versions, ours, theirs, suite_name) in cases {
+        let client_with = |cert: &str, key_file: &str| {
+            let mut provider = tpt_crypto_rustls::provider();
+            provider.cipher_suites = vec![ours];
+            provider.kx_groups = vec![&tpt_crypto_rustls::X25519];
+            ClientConfig::builder_with_provider(Arc::new(provider))
+                .with_protocol_versions(versions)
+                .expect("client versions")
+                .with_root_certificates(roots())
+                .with_client_auth_cert(certs(cert), key(key_file))
+                .expect("client certificate loads with tpt-crypto")
+        };
+
+        // Accepted: the client CA issued this certificate.
+        let accepted = client_with("client_p256.pem", "client_p256.key");
+        handshake(
+            client_auth_server(theirs, versions),
+            (Arc::new(accepted), Arc::default()),
+            suite_name,
+            Some(NamedGroup::X25519),
+            None,
+        )
+        .unwrap_or_else(|e| panic!("{suite_name:?}: trusted client cert rejected: {e}"));
+
+        // Rejected: a certificate from the server CA, which the client CA did not issue.
+        let rejected = client_with("leaf_p256.pem", "leaf_p256.key");
+        assert!(
+            handshake(
+                client_auth_server(theirs, versions),
+                (Arc::new(rejected), Arc::default()),
+                suite_name,
+                Some(NamedGroup::X25519),
+                None,
+            )
+            .is_err(),
+            "{suite_name:?}: untrusted client certificate was accepted"
+        );
+    }
 }
