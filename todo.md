@@ -31,7 +31,7 @@ Ed25519 leaves). Not audited.
 ## Dependencies
 
 - [ ] Remove the `rsa` crate when `tpt-crypto` gains RSA verification (see `tpt-crypto/todo.md`)
-- [ ] Remove the dev-only `rustls-rustcrypto` server-side dependency in favour of a rustls test server. Tried rustls's `ring` provider as the peer: it passed every handshake test, but `ring` is `Apache-2.0 AND ISC`, and Apache-licensed dependencies are not allowed, even dev-only. Reverted. Still needs a peer with no Apache-licensed crates.
+- [x] Dev-only peer advisories: `rustls-rustcrypto` is `MIT OR Apache-2.0`, so it meets the licence rule. Upgrading the peer to 0.1.0-pre.0 cleared eight of the nine exempted advisories; the ninth (`paste`, RUSTSEC-2024-0436, build-time macro, dev-only) is the one exemption left. `ring` was rejected earlier: `Apache-2.0 AND ISC`, Apache-only in effect.
 - [ ] Revisit RUSTSEC-2023-0071 (`rsa`) before 2027-02-10, the review date recorded in `tpt-mcpbox/deny.toml`. This repo no longer carries rsa 0.9, so this item is about `tpt-mcpbox` only.
 
 ## Correctness

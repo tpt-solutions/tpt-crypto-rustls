@@ -23,7 +23,7 @@ tpt-crypto-sig = { version = "0.1.0", git = "https://github.com/tpt-solutions/tp
 
 [dev-dependencies]
 # Server side of the handshake tests only. Never linked into the library.
-rustls-rustcrypto = "0.0.2-alpha"
+rustls-rustcrypto = "=0.1.0-pre.0"
 
 [lints.rust]
 unsafe_code = "forbid"

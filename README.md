@@ -42,7 +42,7 @@ SEC1 private keys.
   tpt-crypto, so tpt-crypto did not need a change.
 - `getrandom`, `rustls` (`Apache-2.0 OR ISC OR MIT`). `rustls-webpki` is ISC only, so a
   consumer whose licence policy excludes ISC cannot use this crate as it stands.
-- Dev-only: `rustls-rustcrypto`, as the server in handshake tests.
+- Dev-only: `rustls-rustcrypto` 0.1.0-pre.0 (`MIT OR Apache-2.0`), as the server in handshake tests. Its one remaining advisory (RUSTSEC-2024-0436, `paste`, a build-time macro) is exempted in `deny.toml`.
 
 ## Known deviations from tpt-crypto
 
