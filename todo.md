@@ -63,7 +63,7 @@ Done in this round:
 
 Bugs and risks:
 
-- [x] `confidentiality_limit`: the AES-GCM suites now use `1 << 24`, and ChaCha20-Poly1305 keeps `u64::MAX`. These are rustls 0.23.46's values (checked in its source). `tests/limits.rs` pins them. Still open: a test that a connection past the limit performs a key update.
+- [x] `confidentiality_limit`: the AES-GCM suites now use `1 << 24`, and ChaCha20-Poly1305 keeps `u64::MAX`. These are rustls 0.23.46's values (checked in its source). `tests/limits.rs` pins them. `tests/key_update.rs` (ignored; a CI job runs it in release) sends 2^24 + 16 records and checks the KeyUpdate arrives at the limit and that the server decrypts everything. A mutation check (limit removed) makes it fail.
 - [ ] Signing keys are not zeroized. The signer holds tpt-crypto key types, so this needs an upstream change.
 
 Missing:
