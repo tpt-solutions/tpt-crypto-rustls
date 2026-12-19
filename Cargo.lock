@@ -1183,6 +1183,7 @@ dependencies = [
  "tpt-crypto-curve",
  "tpt-crypto-hash",
  "tpt-crypto-sig",
+ "zeroize",
 ]
 
 [[package]]

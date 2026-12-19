@@ -13,6 +13,7 @@ use rustls::crypto::{ActiveKeyExchange, SharedSecret, SupportedKxGroup};
 use rustls::{Error, NamedGroup, PeerMisbehaved};
 use tpt_crypto_curve::montgomery25519::X25519 as TptX25519;
 use tpt_crypto_curve::weierstrass::{ProjectivePoint, WeierstrassParams, P256, P384};
+use zeroize::Zeroize;
 
 use crate::random::fill_os;
 
@@ -49,17 +50,26 @@ struct X25519Kx {
     public: [u8; 32],
 }
 
+impl Drop for X25519Kx {
+    fn drop(&mut self) {
+        self.secret.zeroize();
+    }
+}
+
 impl ActiveKeyExchange for X25519Kx {
     fn complete(self: Box<Self>, peer: &[u8]) -> Result<SharedSecret, Error> {
         let peer: [u8; 32] = peer
             .try_into()
             .map_err(|_| Error::from(PeerMisbehaved::InvalidKeyShare))?;
-        let shared = TptX25519::diffie_hellman(&self.secret, &peer);
+        let mut shared = TptX25519::diffie_hellman(&self.secret, &peer);
         // RFC 7748 §6.1: an all-zero output means the peer sent a low-order point.
         if shared.iter().all(|&b| b == 0) {
+            shared.zeroize();
             return Err(Error::from(PeerMisbehaved::InvalidKeyShare));
         }
-        Ok(SharedSecret::from(&shared[..]))
+        let out = SharedSecret::from(&shared[..]);
+        shared.zeroize();
+        Ok(out)
     }
 
     fn pub_key(&self) -> &[u8] {
@@ -98,18 +108,27 @@ fn start_weierstrass<C: WeierstrassParams>(
     }))
 }
 
+impl<C: WeierstrassParams> Drop for WeierstrassKx<C> {
+    fn drop(&mut self) {
+        self.secret.zeroize();
+    }
+}
+
 impl<C: WeierstrassParams + 'static> ActiveKeyExchange for WeierstrassKx<C> {
     fn complete(self: Box<Self>, peer: &[u8]) -> Result<SharedSecret, Error> {
         let their = ProjectivePoint::<C>::from_sec1(peer)
             .ok_or_else(|| Error::from(PeerMisbehaved::InvalidKeyShare))?;
         let shared = their.mul(&self.secret);
         let mut encoded = vec![0u8; self.public.len()];
-        shared
-            .to_sec1_uncompressed(&mut encoded)
-            .ok_or_else(|| Error::from(PeerMisbehaved::InvalidKeyShare))?;
+        if shared.to_sec1_uncompressed(&mut encoded).is_none() {
+            encoded.zeroize();
+            return Err(Error::from(PeerMisbehaved::InvalidKeyShare));
+        }
         // The shared secret is the affine x-coordinate (SEC1 bytes 1..1+n).
         let n = (self.public.len() - 1) / 2;
-        Ok(SharedSecret::from(&encoded[1..1 + n]))
+        let out = SharedSecret::from(&encoded[1..1 + n]);
+        encoded.zeroize();
+        Ok(out)
     }
 
     fn pub_key(&self) -> &[u8] {
