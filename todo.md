@@ -63,7 +63,7 @@ Done in this round:
 
 Bugs and risks:
 
-- [ ] `confidentiality_limit` is `u64::MAX` for every suite (`src/lib.rs`). Set a real limit for the AES-GCM suites, after checking the figure against RFC 8446 §5.5 and the rustls defaults.
+- [x] `confidentiality_limit`: the AES-GCM suites now use `1 << 24`, and ChaCha20-Poly1305 keeps `u64::MAX`. These are rustls 0.23.46's values (checked in its source). `tests/limits.rs` pins them. Still open: a test that a connection past the limit performs a key update.
 - [ ] Signing keys are not zeroized. The signer holds tpt-crypto key types, so this needs an upstream change.
 
 Missing:

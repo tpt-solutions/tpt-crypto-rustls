@@ -57,13 +57,18 @@ const TLS12_RSA_SCHEMES: &[SignatureScheme] = &[
     SignatureScheme::RSA_PKCS1_SHA512,
 ];
 
+/// Records one AES-GCM key may protect before the key must be updated. This is
+/// the value rustls uses for its AES-GCM suites (`1 << 24`); ChaCha20-Poly1305
+/// keeps `u64::MAX`, as rustls does.
+const GCM_CONFIDENTIALITY_LIMIT: u64 = 1 << 24;
+
 /// `TLS13_AES_128_GCM_SHA256`.
 pub const TLS13_AES_128_GCM_SHA256: SupportedCipherSuite =
     SupportedCipherSuite::Tls13(&Tls13CipherSuite {
         common: CipherSuiteCommon {
             suite: CipherSuite::TLS13_AES_128_GCM_SHA256,
             hash_provider: hash::SHA256,
-            confidentiality_limit: u64::MAX,
+            confidentiality_limit: GCM_CONFIDENTIALITY_LIMIT,
         },
         hkdf_provider: &HkdfUsingHmac(hmac::SHA256),
         aead_alg: &aead::Aes128GcmAlg,
@@ -76,7 +81,7 @@ pub const TLS13_AES_256_GCM_SHA384: SupportedCipherSuite =
         common: CipherSuiteCommon {
             suite: CipherSuite::TLS13_AES_256_GCM_SHA384,
             hash_provider: hash::SHA384,
-            confidentiality_limit: u64::MAX,
+            confidentiality_limit: GCM_CONFIDENTIALITY_LIMIT,
         },
         hkdf_provider: &HkdfUsingHmac(hmac::SHA384),
         aead_alg: &aead::Aes256GcmAlg,
@@ -97,13 +102,13 @@ pub const TLS13_CHACHA20_POLY1305_SHA256: SupportedCipherSuite =
     });
 
 macro_rules! tls12_suite {
-    ($name:ident, $suite:ident, $kx_sigs:expr, $hash:expr, $prf:expr, $aead:expr) => {
+    ($name:ident, $suite:ident, $kx_sigs:expr, $hash:expr, $prf:expr, $aead:expr, $limit:expr) => {
         /// TLS 1.2 cipher suite, see the constant name.
         pub const $name: SupportedCipherSuite = SupportedCipherSuite::Tls12(&Tls12CipherSuite {
             common: CipherSuiteCommon {
                 suite: CipherSuite::$suite,
                 hash_provider: $hash,
-                confidentiality_limit: u64::MAX,
+                confidentiality_limit: $limit,
             },
             kx: KeyExchangeAlgorithm::ECDHE,
             sign: $kx_sigs,
@@ -119,7 +124,8 @@ tls12_suite!(
     TLS12_ECDSA_SCHEMES,
     hash::SHA256,
     hmac::SHA256,
-    &aead::Aes128GcmAlg
+    &aead::Aes128GcmAlg,
+    GCM_CONFIDENTIALITY_LIMIT
 );
 tls12_suite!(
     TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
@@ -127,7 +133,8 @@ tls12_suite!(
     TLS12_ECDSA_SCHEMES,
     hash::SHA384,
     hmac::SHA384,
-    &aead::Aes256GcmAlg
+    &aead::Aes256GcmAlg,
+    GCM_CONFIDENTIALITY_LIMIT
 );
 tls12_suite!(
     TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
@@ -135,7 +142,8 @@ tls12_suite!(
     TLS12_ECDSA_SCHEMES,
     hash::SHA256,
     hmac::SHA256,
-    &aead::ChaCha20Alg
+    &aead::ChaCha20Alg,
+    u64::MAX
 );
 tls12_suite!(
     TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
@@ -143,7 +151,8 @@ tls12_suite!(
     TLS12_RSA_SCHEMES,
     hash::SHA256,
     hmac::SHA256,
-    &aead::Aes128GcmAlg
+    &aead::Aes128GcmAlg,
+    GCM_CONFIDENTIALITY_LIMIT
 );
 tls12_suite!(
     TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
@@ -151,7 +160,8 @@ tls12_suite!(
     TLS12_RSA_SCHEMES,
     hash::SHA384,
     hmac::SHA384,
-    &aead::Aes256GcmAlg
+    &aead::Aes256GcmAlg,
+    GCM_CONFIDENTIALITY_LIMIT
 );
 tls12_suite!(
     TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
@@ -159,7 +169,8 @@ tls12_suite!(
     TLS12_RSA_SCHEMES,
     hash::SHA256,
     hmac::SHA256,
-    &aead::ChaCha20Alg
+    &aead::ChaCha20Alg,
+    u64::MAX
 );
 
 /// Every cipher suite, TLS 1.3 first, in preference order.
