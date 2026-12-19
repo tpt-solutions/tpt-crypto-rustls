@@ -51,3 +51,44 @@ Ed25519 leaves). Not audited.
 ## Overlap with `tpt-crypto`
 
 - [x] Consolidated (PR: tpt-solutions/tpt-crypto#26, retires the example). `tpt-crypto/examples/src/rustls_provider.rs` already implemented a TLS 1.3 provider on the same primitives (X25519 and Ed25519 only, no RSA, no TLS 1.2). Decide whether to consolidate onto this crate, and retire the example, or keep both with clear scopes. Findings (2026-12-20): the example is demo-only. Its client accepts any server certificate (`AcceptAny`, no chain or name check), its key provider ignores the loaded key and signs with a fixed seed (`demo_seed`), and its certificate is hand-built. This crate verifies chains with webpki, loads the caller's PKCS#8 keys, and is tested against an independent peer. Recommendation: retire the example's provider and point it at this crate. Not done here, because the example lives in `tpt-crypto`.
+
+## Review (2026-12-20)
+
+Done in this round:
+
+- [x] CI workflow (`.github/workflows/ci.yml`): tests with `--locked`, `cargo fmt --check`, clippy with `-D warnings`, docs with `RUSTDOCFLAGS=-D warnings`, `cargo deny`, and a build on the MSRV. Not yet run on GitHub Actions; the same commands pass locally.
+- [x] MSRV corrected from 1.84 to 1.89. The declared 1.84 failed: `aes` 0.9.4 needs rustc 1.89, and `sha2` 0.11.1 needs 1.88. Tests pass on 1.89.
+- [x] Broken doc link to the private `sign` module removed.
+- [x] The client-certificate test now asserts that the server received the exact certificate the client sent (`handshake_peer`).
+
+Bugs and risks:
+
+- [ ] `confidentiality_limit` is `u64::MAX` for every suite (`src/lib.rs`). Set a real limit for the AES-GCM suites, after checking the figure against RFC 8446 §5.5 and the rustls defaults.
+- [ ] Signing keys are not zeroized. The signer holds tpt-crypto key types, so this needs an upstream change.
+
+Missing:
+
+- [ ] CHANGELOG.md.
+- [ ] SECURITY.md with a reporting address.
+- [ ] CONTRIBUTING.md.
+- [ ] Known-answer test vectors (Wycheproof or NIST) for the ECDSA, AEAD and X25519 adapter paths.
+- [ ] `cargo-fuzz` targets for the record layer and handshake message parsing.
+- [ ] Publishing to crates.io. Blocked: the tpt-crypto dependencies are git pins.
+
+Adoption:
+
+- [ ] `examples/client.rs` and `examples/server.rs`, plus an mTLS pair.
+- [ ] One-call config helpers, for example `client_config(roots)` and `server_config(cert_pem, key_pem)`, so users don't wire the webpki verifier and the provider by hand. Check the API with the owner first.
+- [ ] Templates for `tpt-mcpbox` (client) and `pyxis-ingest` (server).
+- [ ] A `tlsprobe <host>` diagnostic that prints the negotiated version, suite, group and chain.
+- [ ] A script that regenerates the test certificates from a CA key kept outside the repo.
+
+Automation:
+
+- [ ] Dependabot or Renovate, so the tpt-crypto git pin and the rustls versions don't drift silently.
+- [ ] `cargo-semver-checks` and an SBOM job, as in tpt-crypto.
+- [ ] Conformance run against OpenSSL and BoringSSL as external peers in CI. These are separate binaries, not Cargo dependencies.
+
+Possible additions:
+
+- [ ] Hybrid post-quantum key exchange, `X25519MLKEM768`. Check first that tpt-crypto's ML-KEM is usable.
