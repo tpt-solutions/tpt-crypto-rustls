@@ -12,7 +12,7 @@
 //! - Server signature verification: ECDSA P-256 / P-384, Ed25519, RSA
 //!   PKCS#1 v1.5 and RSA-PSS (SHA-256, SHA-384, SHA-512).
 //!
-//! Server signing keys: PKCS#8 Ed25519, P-256 and P-384 (see [`sign`]). RSA keys are
+//! Server signing keys: PKCS#8 Ed25519, P-256 and P-384 (the signer is internal). RSA keys are
 //! refused, because tpt-crypto verifies RSA signatures but cannot produce them. Client
 //! certificates use the same PKCS#8 key types (ECDSA P-256 and P-384, Ed25519), all tested end to end.
 //!

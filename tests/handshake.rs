@@ -16,10 +16,10 @@ use std::thread;
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::client::WebPkiServerVerifier;
-use rustls::server::WebPkiClientVerifier;
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
+use rustls::server::WebPkiClientVerifier;
 use rustls::{
     CipherSuite, ClientConfig, ClientConnection, DigitallySignedStruct, Error, NamedGroup,
     RootCertStore, ServerConfig, ServerConnection, SignatureScheme, StreamOwned,
@@ -176,11 +176,23 @@ fn handshake(
     expect_group: Option<NamedGroup>,
     expect_sig: Option<SignatureScheme>,
 ) -> Result<(), String> {
+    handshake_peer(server, client, expect_suite, expect_group, expect_sig).map(|_| ())
+}
+
+/// As [`handshake`], and also returns the DER of the client certificate the
+/// server received and verified, if any.
+fn handshake_peer(
+    server: Arc<ServerConfig>,
+    client: (Arc<ClientConfig>, SigLog),
+    expect_suite: CipherSuite,
+    expect_group: Option<NamedGroup>,
+    expect_sig: Option<SignatureScheme>,
+) -> Result<Option<Vec<u8>>, String> {
     let (client, seen) = client;
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     let addr = listener.local_addr().map_err(|e| e.to_string())?;
 
-    let server_thread = thread::spawn(move || -> Result<(), String> {
+    let server_thread = thread::spawn(move || -> Result<Option<Vec<u8>>, String> {
         let (tcp, _) = listener.accept().map_err(|e| e.to_string())?;
         let conn = ServerConnection::new(server).map_err(|e| e.to_string())?;
         let mut tls = StreamOwned::new(conn, tcp);
@@ -196,7 +208,13 @@ fn handshake(
         // Drain the close_notify so the client sees a clean end of stream.
         tls.conn.send_close_notify();
         let _ = tls.conn.complete_io(&mut tls.sock);
-        Ok(())
+        // The client certificate, as the server verified it (if the server asked for one).
+        let peer = tls
+            .conn
+            .peer_certificates()
+            .and_then(|chain| chain.first())
+            .map(|cert| cert.as_ref().to_vec());
+        Ok(peer)
     });
 
     let tcp = TcpStream::connect(addr).map_err(|e| e.to_string())?;
@@ -634,7 +652,7 @@ fn client_certificate_is_signed_by_tpt_and_verified() {
             ("client_ed25519.pem", "client_ed25519.key"),
         ] {
             let accepted = client_with(cert, key_file);
-            handshake(
+            let peer = handshake_peer(
                 client_auth_server(theirs, versions),
                 (Arc::new(accepted), Arc::default()),
                 suite_name,
@@ -642,6 +660,12 @@ fn client_certificate_is_signed_by_tpt_and_verified() {
                 None,
             )
             .unwrap_or_else(|e| panic!("{suite_name:?} {cert}: trusted client cert rejected: {e}"));
+            // The server must have seen exactly the certificate the client sent.
+            assert_eq!(
+                peer.as_deref(),
+                Some(certs(cert)[0].as_ref()),
+                "{suite_name:?} {cert}: server did not receive the client certificate"
+            );
         }
 
         // Rejected: a certificate from the server CA, which the client CA did not issue.
