@@ -14,7 +14,7 @@
 //!
 //! Server signing keys: PKCS#8 Ed25519, P-256 and P-384 (see [`sign`]). RSA keys are
 //! refused, because tpt-crypto verifies RSA signatures but cannot produce them. Client
-//! certificates use the same PKCS#8 key types; ECDSA P-256 is tested end to end.
+//! certificates use the same PKCS#8 key types (ECDSA P-256 and P-384, Ed25519), all tested end to end.
 //!
 //! **Not audited.** tpt-crypto itself is not audited (see its README).
 //!

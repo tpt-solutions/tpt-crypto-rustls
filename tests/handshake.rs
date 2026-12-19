@@ -595,7 +595,7 @@ fn client_auth_server(
     Arc::new(config)
 }
 
-/// The client authenticates with a P-256 certificate and key. The CertificateVerify
+/// The client authenticates with P-256, P-384 and Ed25519 certificates and keys. The CertificateVerify
 /// signature is made by this provider's signer. A certificate the server does not
 /// trust must fail the handshake.
 #[test]
@@ -627,16 +627,22 @@ fn client_certificate_is_signed_by_tpt_and_verified() {
                 .expect("client certificate loads with tpt-crypto")
         };
 
-        // Accepted: the client CA issued this certificate.
-        let accepted = client_with("client_p256.pem", "client_p256.key");
-        handshake(
-            client_auth_server(theirs, versions),
-            (Arc::new(accepted), Arc::default()),
-            suite_name,
-            Some(NamedGroup::X25519),
-            None,
-        )
-        .unwrap_or_else(|e| panic!("{suite_name:?}: trusted client cert rejected: {e}"));
+        // Accepted: the client CA issued each of these, one per key type.
+        for (cert, key_file) in [
+            ("client_p256.pem", "client_p256.key"),
+            ("client_p384.pem", "client_p384.key"),
+            ("client_ed25519.pem", "client_ed25519.key"),
+        ] {
+            let accepted = client_with(cert, key_file);
+            handshake(
+                client_auth_server(theirs, versions),
+                (Arc::new(accepted), Arc::default()),
+                suite_name,
+                Some(NamedGroup::X25519),
+                None,
+            )
+            .unwrap_or_else(|e| panic!("{suite_name:?} {cert}: trusted client cert rejected: {e}"));
+        }
 
         // Rejected: a certificate from the server CA, which the client CA did not issue.
         let rejected = client_with("leaf_p256.pem", "leaf_p256.key");

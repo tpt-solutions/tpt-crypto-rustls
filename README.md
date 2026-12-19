@@ -14,7 +14,7 @@ A [rustls](https://github.com/rustls/rustls) `CryptoProvider` built on
 Client and server. The server signs with Ed25519, ECDSA P-256 or ECDSA P-384 keys
 (PKCS#8 PEM). It cannot use RSA keys, because tpt-crypto verifies RSA signatures but
 does not produce them. Client certificates are supported with the same PKCS#8 key
-types; ECDSA P-256 is tested end to end, and P-384 and Ed25519 client keys are not.
+types (ECDSA P-256 and P-384, and Ed25519), all tested end to end.
 
 | Area | Provided |
 | --- | --- |
@@ -61,7 +61,7 @@ SEC1 private keys.
   P-256, P-384 and Ed25519 leaves) and TLS 1.2 (ECDHE-ECDSA suites, all groups, the
   same leaves). The client verifies each handshake and checks the signature scheme.
 - Interop: this provider signs, and `rustls-rustcrypto` verifies, for each supported key type.
-- Client certificates: a P-256 client cert signed by this provider is accepted in TLS 1.3 and 1.2, and an untrusted one is rejected.
+- Client certificates: ECDSA P-256, ECDSA P-384 and Ed25519 client certs signed by this provider are accepted in TLS 1.3 and 1.2, and an untrusted one is rejected.
 - An RSA certificate key is refused at load time.
 - Unit tests check RSA PKCS#1 and PSS verification against OpenSSL output, the
   low-S normalisation, and X25519 against RFC 7748 §6.1.

@@ -26,7 +26,7 @@ Ed25519 leaves). Not audited.
 - [x] Server handshake matrix with this provider as the server, checked by this provider as the client (`tests/handshake.rs`).
 - [x] Interop: this provider's signatures verified by `rustls-rustcrypto`.
 - [ ] RSA server keys: needs RSA signing in `tpt-crypto-sig` (it verifies only). Not needed if the server certificate is ECDSA or Ed25519.
-- [x] Client certificates (`with_client_auth_cert`): the same key loader serves them. A handshake test (`client_certificate_is_signed_by_tpt_and_verified`) checks a P-256 client cert, signed by this provider, is accepted in TLS 1.3 and 1.2, and an untrusted one is rejected. P-384 and Ed25519 client keys are not tested yet.
+- [x] Client certificates (`with_client_auth_cert`): the same key loader serves them. A handshake test (`client_certificate_is_signed_by_tpt_and_verified`) checks P-256, P-384 and Ed25519 client certs, signed by this provider, are accepted in TLS 1.3 and 1.2, and an untrusted one is rejected.
 
 ## Dependencies
 
