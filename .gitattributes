@@ -1,0 +1,2 @@
+# Test fixtures are byte-exact: signatures cover the message bytes, so never convert line endings.
+tests/fixtures/* -text
